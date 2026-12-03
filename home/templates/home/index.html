@@ -211,6 +211,14 @@
   </div>
 
   <script>
+    const hasScrapeOutput = {% if result or error %}true{% else %}false{% endif %};
+    if (hasScrapeOutput) {
+      window.addEventListener("beforeunload", (event) => {
+        event.preventDefault();
+        event.returnValue = "";
+      });
+    }
+
     const form = document.getElementById("scrape-form");
     const btn = document.getElementById("submit-btn");
     if (form && btn) {

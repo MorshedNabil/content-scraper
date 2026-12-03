@@ -2,7 +2,7 @@ import json
 from typing import Optional
 
 from django.http import HttpRequest, HttpResponse, JsonResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
@@ -80,7 +80,7 @@ def index(request: HttpRequest) -> HttpResponse:
                 timeout=DEFAULT_TIMEOUT_SECONDS,
                 render_js=render_js,
             )
-            context["result"] = result
+            context["result"] = result.to_dict()
             context["url"] = result.target_url
             context["max_pages"] = max_pages
             context["render_js"] = render_js
@@ -89,6 +89,10 @@ def index(request: HttpRequest) -> HttpResponse:
         except Exception as exc:
             context["error"] = f"Failed to scrape website: {exc}"
 
+        request.session["index_context"] = context
+        return redirect("index")
+
+    context.update(request.session.pop("index_context", {}))
     return render(request, "home/index.html", context)
 
 
