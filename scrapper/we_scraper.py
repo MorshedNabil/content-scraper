@@ -1,22 +1,18 @@
 from scrapper import scrape_website
 
-# To run the scraper and see the extracted emails and phone numbers,
-# you can use the following code snippet:
-result = scrape_website("https://nabil-morshed.vercel.app/", max_pages=5, timeout=10)
+# To run the scraper and see the extracted name, email, and phone on one line:
+result = scrape_website("https://www.eecs.mit.edu/role/faculty-cs/", max_pages=1, timeout=15)
 
 print(f"Crawled {len(result.pages)} page(s) in {result.duration_ms} ms")
 
-if result.emails:
-    for email in result.emails:
-        print("Email:", email.value, "from", email.sources)
+if result.contacts:
+    for contact in result.contacts:
+        name = contact.name or "N/A"
+        email = contact.email or "N/A"
+        phone = contact.phone or "N/A"
+        print(f"Name: {name} | Email: {email} | Phone: {phone}")
 else:
-    print("No emails found.")
-
-if result.phones:
-    for phone in result.phones:
-        print("Phone:", phone.value, "from", phone.sources)
-else:
-    print("No phone numbers found.")
+    print("No contacts found.")
 
 if result.errors:
     print("Errors:", result.errors)

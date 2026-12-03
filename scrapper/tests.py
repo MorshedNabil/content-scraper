@@ -4,6 +4,7 @@ import unittest
 
 from scrapper import (
     ScrapeValidationError,
+    extract_contact_records_from_html,
     extract_contacts_from_html,
     extract_emails,
     extract_phones,
@@ -250,6 +251,108 @@ class SpaRenderingTests(unittest.TestCase):
                 check_public_host=False,
                 render_js="invalid",  # type: ignore[arg-type]
             )
+
+
+class ContactRecordPairingTests(unittest.TestCase):
+    def test_pairs_name_email_and_phone_from_directory_cards(self) -> None:
+        html = """
+        <html><body>
+          <div class="people-grid">
+            <div class="people-entry">
+              <h5><a href="/people/hal">Hal Abelson</a></h5>
+              <p>Professor</p>
+              <ul>
+                <li><a href="mailto:hal@mit.edu">hal@mit.edu</a></li>
+                <li>(617) 253-5856</li>
+              </ul>
+            </div>
+            <div class="people-entry">
+              <h5><a href="/people/jas">Jas Brooks</a></h5>
+              <ul>
+                <li><a href="mailto:jasb@mit.edu">jasb@mit.edu</a></li>
+                <li>Office: 32-100</li>
+              </ul>
+            </div>
+          </div>
+        </body></html>
+        """
+        records = extract_contact_records_from_html(html, "https://example.edu/faculty")
+        self.assertEqual(
+            [(r.name, r.email, r.phone) for r in records],
+            [
+                ("Hal Abelson", "hal@mit.edu", "(617) 253-5856"),
+                ("Jas Brooks", "jasb@mit.edu", ""),
+            ],
+        )
+
+    def test_pairs_from_table_rows_and_json_ld(self) -> None:
+        html = """
+        <html>
+          <head>
+            <script type="application/ld+json">
+              {"@type": "Person", "name": "Dr. Ada Lovelace", "email": "ada@analytical.org", "telephone": "+44 20 7946 0001"}
+            </script>
+          </head>
+          <body>
+            <table>
+              <tbody>
+                <tr>
+                  <td>Grace Hopper</td>
+                  <td>grace@compiler.org</td>
+                  <td>(555) 101-2020</td>
+                </tr>
+                <tr>
+                  <td>Alan Turing</td>
+                  <td><a href="mailto:alan@bletchley.uk">Email</a></td>
+                  <td>(555) 303-4040</td>
+                </tr>
+              </tbody>
+            </table>
+          </body>
+        </html>
+        """
+        records = extract_contact_records_from_html(html, "https://example.org/team")
+        by_email = {r.email: (r.name, r.phone) for r in records}
+        self.assertEqual(by_email["grace@compiler.org"], ("Grace Hopper", "(555) 101-2020"))
+        self.assertEqual(by_email["alan@bletchley.uk"], ("Alan Turing", "(555) 303-4040"))
+        self.assertEqual(by_email["ada@analytical.org"], ("Dr. Ada Lovelace", "+44 20 7946 0001"))
+
+    def test_merges_contact_fields_across_crawled_pages(self) -> None:
+        pages = {
+            "https://team.example.org/": """
+                <html><body>
+                  <div class="card">
+                    <h3>Jane Doe</h3>
+                    <a href="mailto:jane@team.example.org">jane@team.example.org</a>
+                  </div>
+                  <a href="/contact">Contact</a>
+                </body></html>
+            """,
+            "https://team.example.org/contact": """
+                <html><body>
+                  <p>Reach Jane at <a href="mailto:jane@team.example.org">jane@team.example.org</a> or <a href="tel:+1-555-777-8888">+1-555-777-8888</a>.</p>
+                </body></html>
+            """,
+        }
+
+        def mock_fetcher(url: str, timeout: int) -> tuple[str, int, str]:
+            return url, 200, pages[url]
+
+        result = scrape_website(
+            "https://team.example.org/",
+            max_pages=2,
+            fetcher=mock_fetcher,
+            check_public_host=False,
+        )
+        self.assertEqual(len(result.contacts), 1)
+        rec = result.contacts[0]
+        self.assertEqual(rec.name, "Jane Doe")
+        self.assertEqual(rec.email, "jane@team.example.org")
+        self.assertEqual(rec.phone, "+1-555-777-8888")
+        self.assertEqual(
+            rec.sources,
+            ["https://team.example.org/", "https://team.example.org/contact"],
+        )
 
 
 if __name__ == "__main__":

@@ -2,9 +2,11 @@
 
 from .scraper import (
     ContactItem,
+    ContactRecord,
     PageResult,
     ScrapeResult,
     ScrapeValidationError,
+    extract_contact_records_from_html,
     extract_contacts_from_html,
     extract_emails,
     extract_phones,
@@ -20,9 +22,11 @@ from .scraper import (
 
 __all__ = [
     "ContactItem",
+    "ContactRecord",
     "PageResult",
     "ScrapeResult",
     "ScrapeValidationError",
+    "extract_contact_records_from_html",
     "extract_contacts_from_html",
     "extract_emails",
     "extract_phones",

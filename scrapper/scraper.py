@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Callable, Literal, Optional
 
 import requests
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, NavigableString, Tag
 
 RenderJSMode = Literal["auto", "always", "never"]
 DEFAULT_RENDER_JS: RenderJSMode = "auto"
@@ -112,12 +112,21 @@ class ContactItem:
 
 
 @dataclass
+class ContactRecord:
+    name: str = ""
+    email: str = ""
+    phone: str = ""
+    sources: list[str] = field(default_factory=list)
+
+
+@dataclass
 class PageResult:
     url: str
     status_code: Optional[int] = None
     title: str = ""
     emails: list[str] = field(default_factory=list)
     phones: list[str] = field(default_factory=list)
+    contacts: list[ContactRecord] = field(default_factory=list)
     error: str = ""
 
 
@@ -126,6 +135,7 @@ class ScrapeResult:
     target_url: str
     emails: list[ContactItem] = field(default_factory=list)
     phones: list[ContactItem] = field(default_factory=list)
+    contacts: list[ContactRecord] = field(default_factory=list)
     pages: list[PageResult] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     duration_ms: int = 0
@@ -306,11 +316,318 @@ def extract_phones(text: str, extra_tel_links: Optional[list[str]] = None) -> li
     return list(by_digits.values())
 
 
-def extract_contacts_from_html(
+GENERIC_NON_NAMES = {
+    "email", "e-mail", "mail", "phone", "tel", "telephone", "mobile", "cell",
+    "fax", "office", "address", "location", "locations", "website", "web",
+    "contact", "contact us", "get in touch", "reach us", "support", "help",
+    "about", "about us", "home", "menu", "navigation", "follow us", "connect",
+    "read more", "learn more", "view profile", "profile", "details", "linkedin",
+    "twitter", "x", "github", "facebook", "instagram", "youtube", "send email",
+    "call us", "faculty", "staff", "team", "directory", "people", "n/a",
+}
+
+NON_NAME_PREFIXES = (
+    "office:", "phone:", "tel:", "telephone:", "fax:", "email:", "e-mail:",
+    "mail:", "address:", "room:", "building:", "dept:", "department:",
+    "location:", "hours:", "website:", "http://", "https://",
+)
+
+STOP_CONTAINER_TAGS = {
+    "body", "html", "[document]", "main", "header", "footer", "nav",
+    "table", "tbody", "thead", "tfoot",
+}
+
+NAME_CLASS_REGEX = re.compile(
+    r"(?:^|[-_\s])(?:full|person|member|faculty|staff|contact|author|profile|user)?[-_]?name(?:$|[-_\s])",
+    re.IGNORECASE,
+)
+
+
+def _clean_candidate_name(raw_text: str) -> str:
+    cleaned = " ".join((raw_text or "").split())
+    return cleaned.strip(" \t\r\n|,-:;•·")
+
+
+def _is_plausible_name(raw_text: str) -> bool:
+    cleaned = _clean_candidate_name(raw_text)
+    if not (2 <= len(cleaned) <= 80):
+        return False
+
+    words = cleaned.split()
+    if not (1 <= len(words) <= 7):
+        return False
+
+    if not any(ch.isalpha() for ch in cleaned):
+        return False
+
+    lowered = cleaned.lower()
+    if "@" in cleaned or lowered in GENERIC_NON_NAMES:
+        return False
+
+    if any(lowered.startswith(prefix) for prefix in NON_NAME_PREFIXES):
+        return False
+
+    if is_valid_phone(cleaned, from_tel_link=False):
+        return False
+
+    if sum(ch.isdigit() for ch in cleaned) > 2:
+        return False
+
+    return True
+
+
+def _emails_in_tag(tag: Tag) -> list[str]:
+    mailto_vals: list[str] = []
+    for anchor in tag.find_all("a", href=True):
+        href = (anchor.get("href") or "").strip()
+        if href.lower().startswith("mailto:"):
+            raw_mail = urllib.parse.unquote(href[7:].split("?", 1)[0]).strip()
+            if raw_mail:
+                mailto_vals.append(raw_mail)
+    for attr_name in ("data-email", "data-mail"):
+        for sub in tag.find_all(attrs={attr_name: True}):
+            val = (sub.get(attr_name) or "").strip()
+            if val:
+                mailto_vals.append(val)
+    corpus = "\n".join(mailto_vals + [tag.get_text(" ", strip=True)])
+    return extract_emails(corpus)
+
+
+def _phones_in_tag(tag: Tag) -> list[str]:
+    tel_vals: list[str] = []
+    for anchor in tag.find_all("a", href=True):
+        href = (anchor.get("href") or "").strip()
+        if href.lower().startswith("tel:"):
+            raw_tel = urllib.parse.unquote(href[4:].split("?", 1)[0]).strip()
+            if raw_tel:
+                tel_vals.append(raw_tel)
+    return extract_phones(tag.get_text(" ", strip=True), extra_tel_links=tel_vals)
+
+
+def _extract_name_from_container(container: Tag, email: str) -> str:
+    # 1. Explicit schema.org itemprop="name"
+    for el in container.find_all(attrs={"itemprop": "name"}):
+        cand = _clean_candidate_name(el.get_text(" ", strip=True))
+        if _is_plausible_name(cand):
+            return cand
+
+    # 2. Headings (h1-h6)
+    for heading in container.find_all(["h1", "h2", "h3", "h4", "h5", "h6"]):
+        cand = _clean_candidate_name(heading.get_text(" ", strip=True))
+        if _is_plausible_name(cand):
+            return cand
+
+    # 3. Elements with name-like class or id
+    for el in container.find_all(True):
+        cls_str = " ".join(el.get("class") or [])
+        el_id = el.get("id") or ""
+        if NAME_CLASS_REGEX.search(cls_str) or NAME_CLASS_REGEX.search(el_id):
+            cand = _clean_candidate_name(el.get_text(" ", strip=True))
+            if _is_plausible_name(cand):
+                return cand
+
+    # 4. Bold / strong / definition term tags
+    for el in container.find_all(["strong", "b", "dt"]):
+        cand = _clean_candidate_name(el.get_text(" ", strip=True))
+        if _is_plausible_name(cand):
+            return cand
+
+    # 5. Table row cells before the email
+    if container.name == "tr":
+        for cell in container.find_all(["th", "td"], recursive=False):
+            cell_text = cell.get_text(" ", strip=True)
+            if email in cell_text.lower():
+                break
+            cand = _clean_candidate_name(cell_text)
+            if _is_plausible_name(cand):
+                return cand
+
+    # 6. Non-mailto/tel anchors with visible text
+    for anchor in container.find_all("a", href=True):
+        href_lower = (anchor.get("href") or "").strip().lower()
+        if href_lower.startswith(("mailto:", "tel:", "javascript:", "#")):
+            continue
+        if anchor.get("aria-hidden") == "true":
+            continue
+        cand = _clean_candidate_name(anchor.get_text(" ", strip=True))
+        if _is_plausible_name(cand):
+            return cand
+
+    # 7. Preceding text line before the email inside tight containers
+    lines = [
+        _clean_candidate_name(line)
+        for line in container.get_text("\n", strip=True).splitlines()
+    ]
+    lines = [line for line in lines if line]
+    email_idx = next(
+        (idx for idx, line in enumerate(lines) if email in line.lower()),
+        len(lines),
+    )
+    for line in reversed(lines[:email_idx]):
+        if _is_plausible_name(line):
+            return line
+
+    return ""
+
+
+def _extract_ld_json_records(ld_json_parts: list[str]) -> dict[str, ContactRecord]:
+    """Extract structured (name, email, phone) records from JSON-LD blocks."""
+    records: dict[str, ContactRecord] = {}
+
+    def walk(node: object) -> None:
+        if isinstance(node, list):
+            for item in node:
+                walk(item)
+            return
+        if not isinstance(node, dict):
+            return
+
+        raw_email = node.get("email")
+        emails_here: list[str] = []
+        if isinstance(raw_email, str):
+            emails_here = extract_emails(raw_email)
+        elif isinstance(raw_email, list):
+            for entry in raw_email:
+                if isinstance(entry, str):
+                    emails_here.extend(extract_emails(entry))
+
+        if emails_here:
+            raw_name = node.get("name")
+            name = _clean_candidate_name(raw_name) if isinstance(raw_name, str) else ""
+            if name and not _is_plausible_name(name):
+                name = ""
+
+            raw_tel = node.get("telephone") or node.get("phone")
+            phones_here: list[str] = []
+            if isinstance(raw_tel, str):
+                phones_here = extract_phones(raw_tel, extra_tel_links=[raw_tel])
+            elif isinstance(raw_tel, list):
+                tel_strs = [t for t in raw_tel if isinstance(t, str)]
+                phones_here = extract_phones(" ".join(tel_strs), extra_tel_links=tel_strs)
+            phone = ", ".join(phones_here)
+
+            for em in emails_here:
+                existing = records.get(em)
+                if existing is None:
+                    records[em] = ContactRecord(name=name, email=em, phone=phone)
+                else:
+                    if not existing.name and name:
+                        existing.name = name
+                    if not existing.phone and phone:
+                        existing.phone = phone
+
+        for val in node.values():
+            if isinstance(val, (dict, list)):
+                walk(val)
+
+    for raw_json in ld_json_parts:
+        try:
+            parsed = json.loads(raw_json)
+        except (ValueError, TypeError):
+            continue
+        walk(parsed)
+
+    return records
+
+
+def _extract_dom_contact_records(
+    soup: BeautifulSoup,
+    ld_records: dict[str, ContactRecord],
+    page_url: str,
+) -> list[ContactRecord]:
+    """Associate each email on a page with its corresponding name and phone number."""
+    email_occurrences: list[tuple[str, Tag]] = []
+
+    for anchor in soup.find_all("a", href=True):
+        href = (anchor.get("href") or "").strip()
+        if href.lower().startswith("mailto:"):
+            raw_mail = urllib.parse.unquote(href[7:].split("?", 1)[0]).strip()
+            for em in extract_emails(raw_mail):
+                email_occurrences.append((em, anchor))
+
+    for attr_name in ("data-email", "data-mail"):
+        for tag in soup.find_all(attrs={attr_name: True}):
+            val = (tag.get(attr_name) or "").strip()
+            for em in extract_emails(val):
+                email_occurrences.append((em, tag))
+
+    search_root = soup.body or soup
+    for text_node in search_root.find_all(string=True):
+        if not isinstance(text_node, NavigableString):
+            continue
+        parent = text_node.parent
+        if not isinstance(parent, Tag):
+            continue
+        for em in extract_emails(str(text_node)):
+            email_occurrences.append((em, parent))
+
+    records_by_email: dict[str, ContactRecord] = {}
+
+    for em, start_tag in email_occurrences:
+        chain: list[Tag] = []
+        cur: Optional[Tag] = start_tag
+        while isinstance(cur, Tag):
+            if cur.name in STOP_CONTAINER_TAGS:
+                break
+            cur_text = cur.get_text(" ", strip=True)
+            if len(cur_text) > 1200:
+                break
+            if len(_emails_in_tag(cur)) > 1:
+                break
+            chain.append(cur)
+            cur = cur.parent if isinstance(cur.parent, Tag) else None
+
+        name = ""
+        for candidate_container in chain:
+            name = _extract_name_from_container(candidate_container, em)
+            if name:
+                break
+
+        phones_found: list[str] = []
+        for candidate_container in chain:
+            phones_found = _phones_in_tag(candidate_container)
+            if phones_found:
+                break
+        phone = ", ".join(phones_found)
+
+        ld_match = ld_records.get(em)
+        if ld_match is not None:
+            if not name and ld_match.name:
+                name = ld_match.name
+            if not phone and ld_match.phone:
+                phone = ld_match.phone
+
+        existing = records_by_email.get(em)
+        if existing is None:
+            records_by_email[em] = ContactRecord(
+                name=name,
+                email=em,
+                phone=phone,
+                sources=[page_url],
+            )
+        else:
+            if not existing.name and name:
+                existing.name = name
+            if not existing.phone and phone:
+                existing.phone = phone
+
+    for em, ld_rec in ld_records.items():
+        if em not in records_by_email:
+            records_by_email[em] = ContactRecord(
+                name=ld_rec.name,
+                email=em,
+                phone=ld_rec.phone,
+                sources=[page_url],
+            )
+
+    return list(records_by_email.values())
+
+
+def _extract_page_data(
     html_content: str,
     base_url: str,
-) -> tuple[str, list[str], list[str], list[str]]:
-    """Parse HTML with BeautifulSoup and extract (title, emails, phones, same_domain_links)."""
+) -> tuple[str, list[str], list[str], list[ContactRecord], list[str]]:
+    """Parse HTML with BeautifulSoup and return (title, emails, phones, contacts, links)."""
     soup = BeautifulSoup(html_content, "html.parser")
 
     title = soup.title.get_text(" ", strip=True) if soup.title else ""
@@ -360,6 +677,9 @@ def extract_contacts_from_html(
     phone_corpus = "\n".join([visible_text, " ".join(ld_json_parts)])
     phones = extract_phones(phone_corpus, extra_tel_links=tel_values)
 
+    ld_records = _extract_ld_json_records(ld_json_parts)
+    contacts = _extract_dom_contact_records(soup, ld_records, base_url)
+
     base_parsed = urllib.parse.urlsplit(base_url)
     base_host = (base_parsed.hostname or "").lower()
     base_domain = base_host[4:] if base_host.startswith("www.") else base_host
@@ -389,7 +709,25 @@ def extract_contacts_from_html(
             seen_links.add(clean_link)
             same_domain_links.append(clean_link)
 
+    return title, emails, phones, contacts, same_domain_links
+
+
+def extract_contacts_from_html(
+    html_content: str,
+    base_url: str,
+) -> tuple[str, list[str], list[str], list[str]]:
+    """Parse HTML with BeautifulSoup and extract (title, emails, phones, same_domain_links)."""
+    title, emails, phones, _, same_domain_links = _extract_page_data(html_content, base_url)
     return title, emails, phones, same_domain_links
+
+
+def extract_contact_records_from_html(
+    html_content: str,
+    base_url: str,
+) -> list[ContactRecord]:
+    """Parse HTML with BeautifulSoup and extract paired (name, email, phone) records."""
+    _, _, _, contacts, _ = _extract_page_data(html_content, base_url)
+    return contacts
 
 
 def fetch_html(
@@ -715,6 +1053,7 @@ def scrape_website(
     email_sources: dict[str, list[str]] = {}
     phone_sources: dict[str, list[str]] = {}
     phone_by_digits: dict[str, str] = {}
+    contacts_by_email: dict[str, ContactRecord] = {}
     pages: list[PageResult] = []
     errors: list[str] = []
 
@@ -739,17 +1078,40 @@ def scrape_website(
                 page_res.url = final_url
                 page_res.status_code = status_code
 
-                title, page_emails, page_phones, discovered_links = extract_contacts_from_html(
-                    body, final_url
+                title, page_emails, page_phones, page_contacts, discovered_links = (
+                    _extract_page_data(body, final_url)
                 )
                 page_res.title = title
                 page_res.emails = page_emails
                 page_res.phones = page_phones
+                page_res.contacts = page_contacts
+
+                for rec in page_contacts:
+                    existing = contacts_by_email.get(rec.email)
+                    if existing is None:
+                        contacts_by_email[rec.email] = ContactRecord(
+                            name=rec.name,
+                            email=rec.email,
+                            phone=rec.phone,
+                            sources=[final_url],
+                        )
+                    else:
+                        if not existing.name and rec.name:
+                            existing.name = rec.name
+                        if not existing.phone and rec.phone:
+                            existing.phone = rec.phone
+                        if final_url not in existing.sources:
+                            existing.sources.append(final_url)
 
                 for email in page_emails:
                     sources = email_sources.setdefault(email, [])
                     if final_url not in sources:
                         sources.append(final_url)
+                    if email not in contacts_by_email:
+                        contacts_by_email[email] = ContactRecord(
+                            email=email,
+                            sources=[final_url],
+                        )
 
                 for phone in page_phones:
                     digits = _phone_digits(phone)
@@ -816,6 +1178,7 @@ def scrape_website(
         target_url=start_url,
         emails=emails_out,
         phones=phones_out,
+        contacts=list(contacts_by_email.values()),
         pages=pages,
         errors=errors,
         duration_ms=duration_ms,
@@ -866,12 +1229,15 @@ def main() -> None:
 
     print(f"Target: {result.target_url}")
     print(f"Pages crawled: {len(result.pages)} ({result.duration_ms} ms)")
-    print(f"\nEmails ({len(result.emails)}):")
-    for item in result.emails:
-        print(f"  - {item.value}  [from: {', '.join(item.sources)}]")
-    print(f"\nPhone numbers ({len(result.phones)}):")
-    for item in result.phones:
-        print(f"  - {item.value}  [from: {', '.join(item.sources)}]")
+    print(f"\nContacts ({len(result.contacts)}):")
+    if result.contacts:
+        for contact in result.contacts:
+            name = contact.name or "N/A"
+            email = contact.email or "N/A"
+            phone = contact.phone or "N/A"
+            print(f"  - Name: {name} | Email: {email} | Phone: {phone}")
+    else:
+        print("  (none found)")
     if result.errors:
         print(f"\nWarnings/Errors ({len(result.errors)}):")
         for err in result.errors:
