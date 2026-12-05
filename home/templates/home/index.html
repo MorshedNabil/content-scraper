@@ -1,12 +1,14 @@
 {% load static %}
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Website Contact Scraper</title>
   <link rel="stylesheet" href="{% static 'styles/style.css' %}" />
 </head>
+
 <body>
   <div class="container">
     <header>
@@ -15,37 +17,24 @@
     </header>
 
     <div class="card">
-      <form method="post" id="scrape-form">
+      <form method="post" id="scrape-form" data-has-output="{% if result or error %}true{% else %}false{% endif %}">
         {% csrf_token %}
         <div class="form-grid">
           <div>
             <label for="url">Website URL</label>
-            <input
-              type="text"
-              id="url"
-              name="url"
-              value="{{ url }}"
-              placeholder="https://example.com"
-              required
-            />
+            <input type="text" id="url" name="url" value="{{ url }}" placeholder="https://example.com" required />
           </div>
           <div>
             <label for="max_pages">Max Pages (1–{{ max_allowed_pages }})</label>
-            <input
-              type="number"
-              id="max_pages"
-              name="max_pages"
-              min="1"
-              max="{{ max_allowed_pages }}"
-              value="{{ max_pages }}"
-            />
+            <input type="number" id="max_pages" name="max_pages" min="1" max="{{ max_allowed_pages }}"
+              value="{{ max_pages }}" />
           </div>
           <div>
             <label for="render_js">JS Rendering</label>
             <select id="render_js" name="render_js">
-              <option value="auto" {% if render_js == "auto" %}selected{% endif %}>Auto (SPA detect)</option>
-              <option value="always" {% if render_js == "always" %}selected{% endif %}>Always (Playwright)</option>
-              <option value="never" {% if render_js == "never" %}selected{% endif %}>Never (HTTP only)</option>
+              <option value="auto" {% if render_js=="auto" %}selected{% endif %}>Auto (SPA detect)</option>
+              <option value="always" {% if render_js=="always" %}selected{% endif %}>Always (Playwright)</option>
+              <option value="never" {% if render_js=="never" %}selected{% endif %}>Never (HTTP only)</option>
             </select>
           </div>
           <div>
@@ -60,173 +49,179 @@
     </div>
 
     {% if error %}
-      <div class="alert-error" role="alert">
-        <strong>Error:</strong> {{ error }}
-      </div>
+    <div class="alert-error" role="alert">
+      <strong>Error:</strong> {{ error }}
+    </div>
     {% endif %}
 
     {% if result %}
-      <div class="stats">
-        <div class="stat">
-          <div class="stat-label">Contacts</div>
-          <div class="stat-value">{{ result.contacts|length }}</div>
-        </div>
-        <div class="stat">
-          <div class="stat-label">Emails</div>
-          <div class="stat-value">{{ result.emails|length }}</div>
-        </div>
-        <div class="stat">
-          <div class="stat-label">Phones</div>
-          <div class="stat-value">{{ result.phones|length }}</div>
-        </div>
-        <div class="stat">
-          <div class="stat-label">Pages Crawled</div>
-          <div class="stat-value">{{ result.pages|length }}</div>
-        </div>
-        <div class="stat">
-          <div class="stat-label">Duration</div>
-          <div class="stat-value">{{ result.duration_ms }} ms</div>
-        </div>
+    <div class="stats">
+      <div class="stat">
+        <div class="stat-label">Contacts</div>
+        <div class="stat-value">{{ result.contacts|length }}</div>
       </div>
+      <div class="stat">
+        <div class="stat-label">Emails</div>
+        <div class="stat-value">{{ result.emails|length }}</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Phones</div>
+        <div class="stat-value">{{ result.phones|length }}</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Pages Crawled</div>
+        <div class="stat-value">{{ result.pages|length }}</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Duration</div>
+        <div class="stat-value">{{ result.duration_ms }} ms</div>
+      </div>
+    </div>
 
-      <div class="card">
-        <h2>Extracted Contacts</h2>
-        {% if result.contacts %}
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Email</th>
-                  <th>Phone</th>
-                  <th>Source</th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for contact in result.contacts %}
-                  <tr>
-                    <td>{{ contact.name|default:"N/A" }}</td>
-                    <td>
-                      {% if contact.email %}
-                        <a href="mailto:{{ contact.email }}">{{ contact.email }}</a>
-                      {% else %}
-                        <span class="muted">N/A</span>
-                      {% endif %}
-                    </td>
-                    <td>
-                      {% if contact.phone %}
-                        {{ contact.phone }}
-                      {% else %}
-                        <span class="muted">N/A</span>
-                      {% endif %}
-                    </td>
-                    <td>
-                      {% for src in contact.sources %}
-                        <div><a href="{{ src }}" target="_blank" rel="noopener noreferrer">{{ src }}</a></div>
-                      {% endfor %}
-                    </td>
-                  </tr>
+    <div class="card">
+      <h2>Extracted Contacts</h2>
+      {% if result.contacts %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Phone</th>
+              <th>Source</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for contact in result.contacts %}
+            <tr>
+              <td>{{ contact.name|default:"N/A" }}</td>
+              <td>
+                {% if contact.email %}
+                <a href="mailto:{{ contact.email }}">{{ contact.email }}</a>
+                {% else %}
+                <span class="muted">N/A</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if contact.phone %}
+                {{ contact.phone }}
+                {% else %}
+                <span class="muted">N/A</span>
+                {% endif %}
+              </td>
+              <td>
+                {% for src in contact.sources %}
+                <div><a href="{{ src }}" target="_blank" rel="noopener noreferrer">{{ src }}</a></div>
                 {% endfor %}
-              </tbody>
-            </table>
-          </div>
-        {% else %}
-          <p class="muted">No email-linked contacts found on the crawled pages.</p>
-        {% endif %}
-      </div>
-
-      {% if result.phones %}
-        <div class="card">
-          <h2>All Extracted Phone Numbers</h2>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Phone</th>
-                  <th>Source</th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for phone in result.phones %}
-                  <tr>
-                    <td>{{ phone.value }}</td>
-                    <td>
-                      {% for src in phone.sources %}
-                        <div><a href="{{ src }}" target="_blank" rel="noopener noreferrer">{{ src }}</a></div>
-                      {% endfor %}
-                    </td>
-                  </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      {% endif %}
-
-      <div class="card">
-        <h2>Crawled Pages ({{ result.pages|length }})</h2>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>URL</th>
-                <th>Status</th>
-                <th>Title</th>
-                <th>Emails</th>
-                <th>Phones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for page in result.pages %}
-                <tr>
-                  <td><a href="{{ page.url }}" target="_blank" rel="noopener noreferrer">{{ page.url }}</a></td>
-                  <td>
-                    {% if page.error %}
-                      <span class="badge badge-err">Error</span>
-                    {% else %}
-                      <span class="badge badge-ok">{{ page.status_code|default:"200" }}</span>
-                    {% endif %}
-                  </td>
-                  <td>{{ page.title|default:"—" }}</td>
-                  <td>{{ page.emails|length }}</td>
-                  <td>{{ page.phones|length }}</td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {% if result.errors %}
-        <div class="alert-error">
-          <strong>Warnings / Page Errors:</strong>
-          <ul>
-            {% for err in result.errors %}
-              <li>{{ err }}</li>
+              </td>
+            </tr>
             {% endfor %}
-          </ul>
-        </div>
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="muted">No email-linked contacts found on the crawled pages.</p>
       {% endif %}
+    </div>
+
+    {% if result.phones %}
+    <div class="card">
+      <h2>All Extracted Phone Numbers</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Phone</th>
+              <th>Source</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for phone in result.phones %}
+            <tr>
+              <td>{{ phone.value }}</td>
+              <td>
+                {% for src in phone.sources %}
+                <div><a href="{{ src }}" target="_blank" rel="noopener noreferrer">{{ src }}</a></div>
+                {% endfor %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="card">
+      <h2>Crawled Pages ({{ result.pages|length }})</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>URL</th>
+              <th>Status</th>
+              <th>Title</th>
+              <th>Emails</th>
+              <th>Phones</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for page in result.pages %}
+            <tr>
+              <td><a href="{{ page.url }}" target="_blank" rel="noopener noreferrer">{{ page.url }}</a></td>
+              <td>
+                {% if page.error %}
+                <span class="badge badge-err">Error</span>
+                {% else %}
+                <span class="badge badge-ok">{{ page.status_code|default:"200" }}</span>
+                {% endif %}
+              </td>
+              <td>{{ page.title|default:"—" }}</td>
+              <td>{{ page.emails|length }}</td>
+              <td>{{ page.phones|length }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    {% if result.errors %}
+    <div class="alert-error">
+      <strong>Warnings / Page Errors:</strong>
+      <ul>
+        {% for err in result.errors %}
+        <li>{{ err }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
     {% endif %}
   </div>
 
   <script>
-    const hasScrapeOutput = {% if result or error %}true{% else %}false{% endif %};
+    const form = document.getElementById("scrape-form");
+    const btn = document.getElementById("submit-btn");
+    const hasScrapeOutput = form?.dataset.hasOutput === "true";
+    let isSubmitting = false;
+
     if (hasScrapeOutput) {
       window.addEventListener("beforeunload", (event) => {
-        event.preventDefault();
-        event.returnValue = "";
+        if (!isSubmitting) {
+          event.preventDefault();
+          event.returnValue = "";
+        }
       });
     }
 
-    const form = document.getElementById("scrape-form");
-    const btn = document.getElementById("submit-btn");
     if (form && btn) {
       form.addEventListener("submit", () => {
+        isSubmitting = true;
         btn.disabled = true;
         btn.textContent = "Scraping...";
       });
     }
   </script>
 </body>
+
 </html>
