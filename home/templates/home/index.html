@@ -79,7 +79,17 @@
     </div>
 
     <div class="card">
-      <h2>Extracted Contacts</h2>
+      <div class="card-header">
+        <h2>Extracted Contacts</h2>
+        {% if result.contacts %}
+        <form method="post" action="{% url 'export_excel' %}" id="export-form">
+          {% csrf_token %}
+          <input type="hidden" name="target_url" value="{{ result.target_url }}" />
+          <input type="hidden" name="contacts_json" value="{{ export_contacts_json }}" />
+          <button type="submit" class="btn-export">Export to Excel</button>
+        </form>
+        {% endif %}
+      </div>
       {% if result.contacts %}
       <div class="table-wrap">
         <table>
@@ -219,6 +229,16 @@
         isSubmitting = true;
         btn.disabled = true;
         btn.textContent = "Scraping...";
+      });
+    }
+
+    const exportForm = document.getElementById("export-form");
+    if (exportForm) {
+      exportForm.addEventListener("submit", () => {
+        isSubmitting = true;
+        setTimeout(() => {
+          isSubmitting = false;
+        }, 1000);
       });
     }
   </script>

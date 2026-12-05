@@ -15,6 +15,8 @@ from scrapper.scraper import (
     RenderJSMode,
 )
 
+from .services.excel_export import build_contacts_excel, build_export_filename
+
 VALID_RENDER_MODES = ("auto", "always", "never")
 
 
@@ -80,10 +82,16 @@ def index(request: HttpRequest) -> HttpResponse:
                 timeout=DEFAULT_TIMEOUT_SECONDS,
                 render_js=render_js,
             )
-            context["result"] = result.to_dict()
+            result_dict = result.to_dict()
+            context["result"] = result_dict
+            context["export_contacts_json"] = json.dumps(result_dict.get("contacts", []))
             context["url"] = result.target_url
             context["max_pages"] = max_pages
             context["render_js"] = render_js
+            request.session["last_export_data"] = {
+                "contacts": result_dict.get("contacts", []),
+                "target_url": result.target_url,
+            }
         except ScrapeValidationError as exc:
             context["error"] = str(exc)
         except Exception as exc:
@@ -137,3 +145,40 @@ def scrape_api(request: HttpRequest) -> JsonResponse:
         return JsonResponse({"error": f"Failed to scrape website: {exc}"}, status=500)
 
     return JsonResponse(result.to_dict(), status=200)
+
+
+@require_http_methods(["GET", "POST"])
+def export_excel(request: HttpRequest) -> HttpResponse:
+    """Export the scraped contacts table as a downloadable .xlsx Excel file."""
+    contacts = None
+    target_url = ""
+
+    if request.method == "POST":
+        raw_contacts = request.POST.get("contacts_json", "")
+        target_url = (request.POST.get("target_url", "") or "").strip()
+        if raw_contacts:
+            try:
+                parsed = json.loads(raw_contacts)
+            except json.JSONDecodeError:
+                return HttpResponse("Invalid contacts data.", status=400)
+            if not isinstance(parsed, list):
+                return HttpResponse("Contacts data must be a list.", status=400)
+            contacts = [item for item in parsed if isinstance(item, dict)]
+
+    if contacts is None:
+        session_export = request.session.get("last_export_data") or {}
+        contacts = session_export.get("contacts") or []
+        target_url = target_url or session_export.get("target_url", "")
+
+    if not contacts:
+        return HttpResponse("No contact data available to export.", status=400)
+
+    excel_bytes = build_contacts_excel(contacts, target_url=target_url)
+    filename = build_export_filename(target_url)
+
+    response = HttpResponse(
+        excel_bytes,
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response

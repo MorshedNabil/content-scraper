@@ -231,3 +231,26 @@ code {
     border-radius: 5px;
     font-size: 0.85em;
 }
+
+.card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.85rem;
+}
+
+.card-header h2 {
+    margin: 0;
+}
+
+button.btn-export {
+    background: var(--success);
+    color: #052e16;
+    padding: 0.5rem 1rem;
+    font-size: 0.88rem;
+}
+
+button.btn-export:hover {
+    background: #10b981;
+}
