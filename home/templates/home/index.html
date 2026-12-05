@@ -32,9 +32,9 @@
           <div>
             <label for="render_js">JS Rendering</label>
             <select id="render_js" name="render_js">
-              <option value="auto" {% if render_js=="auto" %}selected{% endif %}>Auto (SPA detect)</option>
-              <option value="always" {% if render_js=="always" %}selected{% endif %}>Always (Playwright)</option>
-              <option value="never" {% if render_js=="never" %}selected{% endif %}>Never (HTTP only)</option>
+              <option value="auto" {% if render_js == "auto" %}selected{% endif %}>Auto (SPA detect)</option>
+              <option value="always" {% if render_js == "always" %}selected{% endif %}>Always (Playwright)</option>
+              <option value="never" {% if render_js == "never" %}selected{% endif %}>Never (HTTP only)</option>
             </select>
           </div>
           <div>
