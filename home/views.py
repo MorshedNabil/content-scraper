@@ -50,7 +50,13 @@ def _parse_scrape_params(
 
     return url, max_pages, render_js  # type: ignore[return-value]
 
+# ====================== Health Check Endpoint ======================
+@require_http_methods(["GET"])
+def health_check(request: HttpRequest) -> JsonResponse:
+    """Lightweight health check endpoint for Render / uptime monitors."""
+    return JsonResponse({"status": "ok"}, status=200)
 
+# ====================== Main Views ======================
 @require_http_methods(["GET", "POST"])
 def index(request: HttpRequest) -> HttpResponse:
     """Render the scraper form and display results from scrape_website."""

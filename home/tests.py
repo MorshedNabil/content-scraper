@@ -128,3 +128,8 @@ class ExportExcelViewTests(TestCase):
             rows[1],
             ("Alice Example", "hello@example.com", "(555) 222-3333", "https://example.com/"),
         )
+
+    def test_health_check_returns_ok(self) -> None:
+        response = self.client.get("/health/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok"})
