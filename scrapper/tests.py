@@ -354,6 +354,47 @@ class ContactRecordPairingTests(unittest.TestCase):
             ["https://team.example.org/", "https://team.example.org/contact"],
         )
 
+    def test_extracts_bangla_table_names_and_unformatted_phones(self) -> None:
+        html = """
+        <html><body>
+          <table>
+            <thead>
+              <tr>
+                <th>Sl</th>
+                <th>Photo</th>
+                <th>Name</th>
+                <th>Designation</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>1</td>
+                <td><img src="/p1.jpg" /></td>
+                <td>আসমা ইসলাম</td>
+                <td>অধ্যাপক, বাংলা</td>
+                <td><b>মুঠোফোন:</b> 01716666052<br><b>ই-মেইল:</b> kashbon1971@gmail.com</td>
+              </tr>
+              <tr>
+                <td>2</td>
+                <td><img src="/p2.jpg" /></td>
+                <td>কবির আহমেদ</td>
+                <td>অধ্যাপক, বাংলা</td>
+                <td>মুঠোফোন : ০১৭১৪৪৪০০৮৮<br>ইমেইলঃ kabir010545@gmail.com</td>
+              </tr>
+            </tbody>
+          </table>
+        </body></html>
+        """
+        records = extract_contact_records_from_html(html, "https://college.edu.bd/bangla")
+        self.assertEqual(
+            [(r.name, r.email, r.phone) for r in records],
+            [
+                ("আসমা ইসলাম", "kashbon1971@gmail.com", "01716666052"),
+                ("কবির আহমেদ", "kabir010545@gmail.com", "01714440088"),
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

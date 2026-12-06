@@ -95,9 +95,21 @@ PHONE_REGEX = re.compile(
     r"|"
     # Separator-grouped numbers: 555-123-4567 or 01711 123 456
     r"\d{2,5}[\s.\-]\d{2,5}[\s.\-]\d{2,6}(?:[\s.\-]\d{1,4})?"
+    r"|"
+    # Unformatted 11-digit mobile numbers (e.g. 01716666052)
+    r"01[3-9]\d{8}"
     r")"
     r"(?![\w.])"
 )
+
+LABELED_PHONE_REGEX = re.compile(
+    r"(?:phone|tel|telephone|mobile|cell|hotline|ফোন|মোবাইল|মুঠোফোন|টেলিফোন)"
+    r"[\s:：\u0983\-]*"
+    r"(\+?\d{7,15})(?!\d)",
+    re.IGNORECASE,
+)
+
+BANGLA_DIGIT_TRANSLATION = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
 
 ISO_DATE_REGEX = re.compile(r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$")
 DMY_DATE_REGEX = re.compile(r"^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$")
@@ -251,8 +263,12 @@ def extract_emails(text: str) -> list[str]:
     return results
 
 
+def _normalize_unicode_digits(text: str) -> str:
+    return text.translate(BANGLA_DIGIT_TRANSLATION)
+
+
 def _phone_digits(phone: str) -> str:
-    return re.sub(r"\D", "", phone)
+    return re.sub(r"\D", "", _normalize_unicode_digits(phone))
 
 
 def is_valid_phone(raw_phone: str, from_tel_link: bool = False) -> bool:
@@ -294,11 +310,11 @@ def _normalize_phone_display(raw_phone: str) -> str:
 
 def extract_phones(text: str, extra_tel_links: Optional[list[str]] = None) -> list[str]:
     """Extract and deduplicate phone numbers from tel: links and text using regex."""
-    decoded = html.unescape(text)
+    decoded = _normalize_unicode_digits(html.unescape(text))
     by_digits: dict[str, str] = {}
 
     def register(raw_val: str, from_tel_link: bool) -> None:
-        cleaned = _normalize_phone_display(raw_val)
+        cleaned = _normalize_phone_display(_normalize_unicode_digits(raw_val))
         if not is_valid_phone(cleaned, from_tel_link=from_tel_link):
             return
         digits = _phone_digits(cleaned)
@@ -313,6 +329,9 @@ def extract_phones(text: str, extra_tel_links: Optional[list[str]] = None) -> li
     for match in PHONE_REGEX.finditer(decoded):
         register(match.group(0), from_tel_link=False)
 
+    for match in LABELED_PHONE_REGEX.finditer(decoded):
+        register(match.group(1), from_tel_link=False)
+
     return list(by_digits.values())
 
 
@@ -324,12 +343,15 @@ GENERIC_NON_NAMES = {
     "read more", "learn more", "view profile", "profile", "details", "linkedin",
     "twitter", "x", "github", "facebook", "instagram", "youtube", "send email",
     "call us", "faculty", "staff", "team", "directory", "people", "n/a",
+    "মুঠোফোন", "মোবাইল", "ফোন", "টেলিফোন", "ইমেইল", "ই-মেইল",
+    "ঠিকানা", "পদবি", "কক্ষ", "তথ্য",
 }
 
 NON_NAME_PREFIXES = (
     "office:", "phone:", "tel:", "telephone:", "fax:", "email:", "e-mail:",
     "mail:", "address:", "room:", "building:", "dept:", "department:",
     "location:", "hours:", "website:", "http://", "https://",
+    "মুঠোফোন", "মোবাইল", "ফোন", "টেলিফোন", "ইমেইল", "ই-মেইল",
 )
 
 STOP_CONTAINER_TAGS = {
@@ -345,7 +367,7 @@ NAME_CLASS_REGEX = re.compile(
 
 def _clean_candidate_name(raw_text: str) -> str:
     cleaned = " ".join((raw_text or "").split())
-    return cleaned.strip(" \t\r\n|,-:;•·")
+    return cleaned.strip(" \t\r\n|,-:;•·\u0983।")
 
 
 def _is_plausible_name(raw_text: str) -> bool:
@@ -404,7 +426,46 @@ def _phones_in_tag(tag: Tag) -> list[str]:
     return extract_phones(tag.get_text(" ", strip=True), extra_tel_links=tel_vals)
 
 
+def _find_table_name_column_index(tr_tag: Tag) -> Optional[int]:
+    """Return the column index of a 'Name' header in the enclosing table, if present."""
+    table = tr_tag.find_parent("table")
+    if not isinstance(table, Tag):
+        return None
+    header_row = None
+    thead = table.find("thead")
+    if isinstance(thead, Tag):
+        header_row = thead.find("tr")
+    if header_row is None:
+        first_row = table.find("tr")
+        if isinstance(first_row, Tag) and first_row is not tr_tag and first_row.find("th"):
+            header_row = first_row
+    if not isinstance(header_row, Tag):
+        return None
+
+    for idx, cell in enumerate(header_row.find_all(["th", "td"], recursive=False)):
+        header_text = _clean_candidate_name(cell.get_text(" ", strip=True)).lower()
+        if header_text in ("name", "full name", "teacher name", "faculty name", "নাম"):
+            return idx
+    return None
+
+
 def _extract_name_from_container(container: Tag, email: str) -> str:
+    # 0. For table rows, check the explicit 'Name' column or preceding cells first
+    if container.name == "tr":
+        cells = container.find_all(["th", "td"], recursive=False)
+        name_col_idx = _find_table_name_column_index(container)
+        if name_col_idx is not None and 0 <= name_col_idx < len(cells):
+            cand = _clean_candidate_name(cells[name_col_idx].get_text(" ", strip=True))
+            if _is_plausible_name(cand):
+                return cand
+        for cell in cells:
+            cell_text = cell.get_text(" ", strip=True)
+            if email in cell_text.lower():
+                break
+            cand = _clean_candidate_name(cell_text)
+            if _is_plausible_name(cand):
+                return cand
+
     # 1. Explicit schema.org itemprop="name"
     for el in container.find_all(attrs={"itemprop": "name"}):
         cand = _clean_candidate_name(el.get_text(" ", strip=True))
@@ -577,8 +638,14 @@ def _extract_dom_contact_records(
             chain.append(cur)
             cur = cur.parent if isinstance(cur.parent, Tag) else None
 
+        name_candidates = list(chain)
+        tr_index = next((i for i, tag in enumerate(name_candidates) if tag.name == "tr"), None)
+        if tr_index is not None and tr_index > 0:
+            # Prefer the full table row over an inner <td> cell (e.g. a Details column)
+            name_candidates.insert(0, name_candidates.pop(tr_index))
+
         name = ""
-        for candidate_container in chain:
+        for candidate_container in name_candidates:
             name = _extract_name_from_container(candidate_container, em)
             if name:
                 break
