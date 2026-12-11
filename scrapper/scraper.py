@@ -355,7 +355,7 @@ NON_NAME_PREFIXES = (
 )
 
 STOP_CONTAINER_TAGS = {
-    "body", "html", "[document]", "main", "header", "footer", "nav",
+    "body", "html", "[document]", "main", "nav",
     "table", "tbody", "thead", "tfoot",
 }
 
@@ -1240,12 +1240,32 @@ def scrape_website(
         for phone, srcs in phone_sources.items()
     ]
 
+    paired_phone_digits: set[str] = set()
+    for rec in contacts_by_email.values():
+        if rec.phone:
+            for part in rec.phone.split(","):
+                d = _phone_digits(part)
+                if d:
+                    paired_phone_digits.add(d)
+
+    contacts_out = list(contacts_by_email.values())
+    for phone_item in phones_out:
+        if _phone_digits(phone_item.value) not in paired_phone_digits:
+            contacts_out.append(
+                ContactRecord(
+                    name="",
+                    email="",
+                    phone=phone_item.value,
+                    sources=list(phone_item.sources),
+                )
+            )
+
     duration_ms = int((time.monotonic() - started) * 1000)
     return ScrapeResult(
         target_url=start_url,
         emails=emails_out,
         phones=phones_out,
-        contacts=list(contacts_by_email.values()),
+        contacts=contacts_out,
         pages=pages,
         errors=errors,
         duration_ms=duration_ms,

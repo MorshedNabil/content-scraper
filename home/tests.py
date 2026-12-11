@@ -119,6 +119,7 @@ class ExportExcelViewTests(TestCase):
         self.assertEqual(post_resp.status_code, 200)
         self.assertContains(post_resp, "Export to Excel")
         self.assertContains(post_resp, "Alice Example")
+        self.assertNotContains(post_resp, "All Extracted Phone Numbers")
 
         export_resp = self.client.get("/export/excel/")
         self.assertEqual(export_resp.status_code, 200)

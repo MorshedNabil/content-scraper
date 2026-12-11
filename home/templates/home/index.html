@@ -130,37 +130,9 @@
         </table>
       </div>
       {% else %}
-      <p class="muted">No email-linked contacts found on the crawled pages.</p>
+      <p class="muted">No contacts found on the crawled pages.</p>
       {% endif %}
     </div>
-
-    {% if result.phones %}
-    <div class="card">
-      <h2>All Extracted Phone Numbers</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Phone</th>
-              <th>Source</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for phone in result.phones %}
-            <tr>
-              <td>{{ phone.value }}</td>
-              <td>
-                {% for src in phone.sources %}
-                <div><a href="{{ src }}" target="_blank" rel="noopener noreferrer">{{ src }}</a></div>
-                {% endfor %}
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </div>
-    {% endif %}
 
     <div class="card">
       <h2>Crawled Pages ({{ result.pages|length }})</h2>

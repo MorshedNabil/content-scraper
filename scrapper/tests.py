@@ -395,6 +395,34 @@ class ContactRecordPairingTests(unittest.TestCase):
             ],
         )
 
+    def test_pairs_footer_and_includes_unmatched_phones_in_contacts(self) -> None:
+        html = """
+        <html><body>
+          <section><p>Hotline: (555) 999-1111</p></section>
+          <footer>
+            <a href="mailto:hello@site.org">hello@site.org</a>
+            <a href="tel:+1-555-888-2222">+1-555-888-2222</a>
+          </footer>
+        </body></html>
+        """
+
+        def mock_fetcher(url: str, timeout: int) -> tuple[str, int, str]:
+            return url, 200, html
+
+        result = scrape_website(
+            "https://site.org/",
+            max_pages=1,
+            fetcher=mock_fetcher,
+            check_public_host=False,
+        )
+        self.assertEqual(
+            [(c.name, c.email, c.phone, c.sources) for c in result.contacts],
+            [
+                ("", "hello@site.org", "+1-555-888-2222", ["https://site.org/"]),
+                ("", "", "(555) 999-1111", ["https://site.org/"]),
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
