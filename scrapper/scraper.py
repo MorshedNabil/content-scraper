@@ -344,7 +344,9 @@ GENERIC_NON_NAMES = {
     "twitter", "x", "github", "facebook", "instagram", "youtube", "send email",
     "call us", "faculty", "staff", "team", "directory", "people", "n/a",
     "মুঠোফোন", "মোবাইল", "ফোন", "টেলিফোন", "ইমেইল", "ই-মেইল",
-    "ঠিকানা", "পদবি", "কক্ষ", "তথ্য",
+    "ঠিকানা", "পদবি", "কক্ষ", "তথ্য", "যোগদানের তারিখ", "জন্ম তারিখ",
+    "শিক্ষাগত যোগ্যতা", "joining date", "date of birth", "designation",
+    "qualification", "serial", "sl", "photo",
 }
 
 NON_NAME_PREFIXES = (
@@ -356,7 +358,7 @@ NON_NAME_PREFIXES = (
 
 STOP_CONTAINER_TAGS = {
     "body", "html", "[document]", "main", "nav",
-    "table", "tbody", "thead", "tfoot",
+    "thead", "tfoot",
 }
 
 NAME_CLASS_REGEX = re.compile(
@@ -465,6 +467,16 @@ def _extract_name_from_container(container: Tag, email: str) -> str:
             cand = _clean_candidate_name(cell_text)
             if _is_plausible_name(cand):
                 return cand
+
+    # 0b. Key-value nested table rows (e.g. <tr><td>নাম</td><td>...</td></tr>)
+    for row in container.find_all("tr"):
+        cells = row.find_all(["th", "td"], recursive=False)
+        if len(cells) >= 2:
+            label = _clean_candidate_name(cells[0].get_text(" ", strip=True)).lower()
+            if label in ("name", "full name", "teacher name", "faculty name", "নাম"):
+                cand = _clean_candidate_name(cells[1].get_text(" ", strip=True))
+                if _is_plausible_name(cand):
+                    return cand
 
     # 1. Explicit schema.org itemprop="name"
     for el in container.find_all(attrs={"itemprop": "name"}):
@@ -635,10 +647,11 @@ def _extract_dom_contact_records(
             max_len = 4000 if is_row_or_article else 2500
             if len(cur_text) > max_len:
                 break
-            if is_row_or_article or len(_emails_in_tag(cur)) <= 1:
+            if len(_emails_in_tag(cur)) <= 1:
                 chain.append(cur)
-                if is_row_or_article:
-                    break
+            elif is_row_or_article:
+                chain.append(cur)
+                break
             elif cur.find_parent(["tr", "article"]) is None:
                 break
             cur = cur.parent if isinstance(cur.parent, Tag) else None

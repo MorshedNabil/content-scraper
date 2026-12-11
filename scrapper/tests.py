@@ -469,6 +469,34 @@ class ContactRecordPairingTests(unittest.TestCase):
             ],
         )
 
+    def test_extracts_nested_key_value_bangla_teacher_cards(self) -> None:
+        html = """
+        <html><body>
+          <table>
+            <tbody>
+              <td width="50%">
+                <table>
+                  <tr><td>নাম</td><td>মুহাম্মদ মামুন মিয়া</td></tr>
+                  <tr><td>পদবি</td><td>অধ্যক্ষ</td></tr>
+                </table>
+              </td>
+              <td width="50%">
+                <table>
+                  <tr><td>যোগদানের তারিখ</td><td>০৬/০৪/২০০৮</td></tr>
+                  <tr><td>মোবাইল</td><td>০১৮১৯১৬২৪৩৫</td></tr>
+                  <tr><td>ইমেইল</td><td>mamun.sir5@gmail.com</td></tr>
+                </table>
+              </td>
+            </tbody>
+          </table>
+        </body></html>
+        """
+        records = extract_contact_records_from_html(html, "http://mic.edu.bd/teachers-list.php")
+        self.assertEqual(
+            [(r.name, r.email, r.phone) for r in records],
+            [("মুহাম্মদ মামুন মিয়া", "mamun.sir5@gmail.com", "01819162435")],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
