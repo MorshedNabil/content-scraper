@@ -631,11 +631,16 @@ def _extract_dom_contact_records(
             if cur.name in STOP_CONTAINER_TAGS:
                 break
             cur_text = cur.get_text(" ", strip=True)
-            if len(cur_text) > 1200:
+            is_row_or_article = cur.name in ("tr", "article")
+            max_len = 4000 if is_row_or_article else 2500
+            if len(cur_text) > max_len:
                 break
-            if len(_emails_in_tag(cur)) > 1:
+            if is_row_or_article or len(_emails_in_tag(cur)) <= 1:
+                chain.append(cur)
+                if is_row_or_article:
+                    break
+            elif cur.find_parent(["tr", "article"]) is None:
                 break
-            chain.append(cur)
             cur = cur.parent if isinstance(cur.parent, Tag) else None
 
         name_candidates = list(chain)
@@ -1249,16 +1254,40 @@ def scrape_website(
                     paired_phone_digits.add(d)
 
     contacts_out = list(contacts_by_email.values())
-    for phone_item in phones_out:
-        if _phone_digits(phone_item.value) not in paired_phone_digits:
-            contacts_out.append(
-                ContactRecord(
-                    name="",
-                    email="",
-                    phone=phone_item.value,
-                    sources=list(phone_item.sources),
-                )
+    unmatched_phones = [
+        p for p in phones_out if _phone_digits(p.value) not in paired_phone_digits
+    ]
+
+    # If a page has a single email contact without a phone and a single unmatched phone
+    # on that same page (e.g. separate layout columns), pair them into one row.
+    still_unmatched: list[ContactItem] = []
+    for phone_item in unmatched_phones:
+        paired = False
+        for src_url in phone_item.sources:
+            candidates = [
+                c for c in contacts_out
+                if src_url in c.sources and not c.phone
+            ]
+            same_page_phones = [
+                p for p in unmatched_phones if src_url in p.sources
+            ]
+            if len(candidates) == 1 and len(same_page_phones) == 1:
+                candidates[0].phone = phone_item.value
+                paired_phone_digits.add(_phone_digits(phone_item.value))
+                paired = True
+                break
+        if not paired:
+            still_unmatched.append(phone_item)
+
+    for phone_item in still_unmatched:
+        contacts_out.append(
+            ContactRecord(
+                name="",
+                email="",
+                phone=phone_item.value,
+                sources=list(phone_item.sources),
             )
+        )
 
     duration_ms = int((time.monotonic() - started) * 1000)
     return ScrapeResult(

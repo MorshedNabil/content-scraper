@@ -423,6 +423,52 @@ class ContactRecordPairingTests(unittest.TestCase):
             ],
         )
 
+    def test_pairs_single_contact_across_separate_columns_and_multi_email_tr(self) -> None:
+        html = """
+        <html><body>
+          <main>
+            <div class="col-left"><a href="mailto:contact@company.com">contact@company.com</a></div>
+            <div class="col-right"><a href="tel:+1-555-444-3333">+1-555-444-3333</a></div>
+          </main>
+        </body></html>
+        """
+
+        def mock_fetcher(url: str, timeout: int) -> tuple[str, int, str]:
+            return url, 200, html
+
+        result = scrape_website(
+            "https://company.com/",
+            max_pages=1,
+            fetcher=mock_fetcher,
+            check_public_host=False,
+        )
+        self.assertEqual(
+            [(c.name, c.email, c.phone) for c in result.contacts],
+            [("", "contact@company.com", "+1-555-444-3333")],
+        )
+
+        tr_html = """
+        <html><body>
+          <table>
+            <thead><tr><th>Name</th><th>Details</th></tr></thead>
+            <tbody>
+              <tr>
+                <td>Dr. Karim</td>
+                <td>karim@uni.edu, karim.alt@gmail.com | 01711223344</td>
+              </tr>
+            </tbody>
+          </table>
+        </body></html>
+        """
+        records = extract_contact_records_from_html(tr_html, "https://uni.edu/")
+        self.assertEqual(
+            [(r.name, r.email, r.phone) for r in records],
+            [
+                ("Dr. Karim", "karim@uni.edu", "01711223344"),
+                ("Dr. Karim", "karim.alt@gmail.com", "01711223344"),
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
