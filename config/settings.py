@@ -28,7 +28,8 @@ ALLOWED_HOSTS = [
     for h in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
     if h.strip()
 ]
-CSRF_TRUSTED_ORIGINS = ["https://*.onrender.com"] # form submission (POST requests) will pass CSRF validation
+# Trust form posts from every allowed host, plus the existing Render domains.
+CSRF_TRUSTED_ORIGINS = ["https://*.onrender.com"] + [f"https://{h}" for h in ALLOWED_HOSTS]
 
 
 # Application definition
@@ -133,3 +134,8 @@ MAILERS = {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
     },
 }
+
+
+# Sessions live in files: the database is a local SQLite file, and tables created
+# by a pre-deploy migrate don't exist in the container that serves requests.
+SESSION_ENGINE = "django.contrib.sessions.backends.file"
